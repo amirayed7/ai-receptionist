@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Receptionist Demo - Amir Ayed</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, sans-serif; margin: 0; color: #1a1a1a; background: #fafafa; }
+  main { max-width: 880px; margin: 0 auto; padding: 32px 20px 60px; }
+  h1 { font-size: 28px; margin: 0 0 8px; }
+  p { line-height: 1.55; }
+  .note { background: #fff3cd; border: 1px solid #e6cf7a; border-radius: 8px; padding: 10px 14px; font-size: 14px; }
+  .cols { display: grid; grid-template-columns: 1fr 380px; gap: 28px; margin-top: 24px; }
+  @media (max-width: 760px) { .cols { grid-template-columns: 1fr; } }
+  .chat { background: #fff; border: 1px solid #ddd; border-radius: 12px; display: flex; flex-direction: column; height: 540px; overflow: hidden; }
+  .chat-head { background: #0f766e; color: #fff; padding: 12px 16px; font-weight: 600; }
+  .chat-head small { display: block; font-weight: 400; opacity: .85; }
+  #log { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+  .msg { max-width: 85%; padding: 9px 12px; border-radius: 14px; font-size: 14px; line-height: 1.45; white-space: pre-wrap; }
+  .bot { background: #eef2f2; align-self: flex-start; }
+  .me { background: #0f766e; color: #fff; align-self: flex-end; }
+  #quick { padding: 0 14px 8px; display: flex; flex-wrap: wrap; gap: 6px; }
+  #quick button { border: 1px solid #0f766e; color: #0f766e; background: #fff; border-radius: 999px; padding: 5px 12px; font-size: 13px; cursor: pointer; }
+  form { display: flex; border-top: 1px solid #e5e5e5; }
+  input { flex: 1; border: 0; padding: 13px 14px; font-size: 15px; outline: none; }
+  form button { border: 0; background: #0f766e; color: #fff; padding: 0 20px; font-size: 15px; cursor: pointer; }
+  ul { line-height: 1.7; padding-left: 20px; }
+  a { color: #0f766e; }
+</style>
+</head>
+<body>
+<main>
+  <h1>AI receptionist demo</h1>
+  <p>I'm Amir Ayed, a CS student at UMass Boston. I build websites and chatbots
+  for local businesses. This is a demo I made so owners can see how it works
+  before paying for anything.</p>
+  <p class="note">Brightpath Dental is not a real business. I made it up for this
+  demo. Nothing you type here gets saved or sent anywhere.</p>
+
+  <div class="cols">
+    <div>
+      <p>Try asking it things a patient would ask:</p>
+      <ul>
+        <li>What are your hours?</li>
+        <li>Do you take my insurance?</li>
+        <li>I want to book a cleaning</li>
+        <li>Where are you located?</li>
+        <li>Can I talk to a person?</li>
+      </ul>
+      <p>For a real business, the answers come from that business's own info:
+      hours, services, insurance, prices, whatever they want it to say. It can
+      book appointments and take a name and number after hours so nobody gets
+      lost.</p>
+      <p><strong>Prices:</strong> website fixes from $300, full websites
+      $500-$1,500, chatbots priced per business.</p>
+      <p>Want one for your business?
+      <a href="https://calendly.com/amirmayed/30min">Book a call</a> or see my
+      other work at <a href="https://amirayed.com">amirayed.com</a>.</p>
+    </div>
+
+    <div class="chat">
+      <div class="chat-head">Brightpath Dental (Demo)
+        <small>Fictional practice - demo only</small>
+      </div>
+      <div id="log"></div>
+      <div id="quick"></div>
+      <form id="form">
+        <input id="input" autocomplete="off" placeholder="Type a message...">
+        <button type="submit">Send</button>
+      </form>
+    </div>
+  </div>
+</main>
+
+<script>
+// Same rules as backend/app.py, running in the browser so the demo
+// works on a static host with no server.
+var B = {
+  phone: "(555) 010-2030",
+  address: "123 Sample Street, Revere, MA 02151 (fictional)",
+  parking: "Free lot parking behind the building (fictional).",
+  insurance: "We work with most major PPO plans (sample answer for the demo). Bring your insurance card and the front desk will verify coverage before treatment.",
+  newPatients: "Yes, new patients are welcome in this demo scenario. First visit is usually a cleaning, exam, and X-rays if needed.",
+  services: ["Cleanings and exams", "Fillings", "Crowns", "Whitening",
+             "Invisalign consultations", "Emergency visits (same-week when available)"],
+  slots: ["Tomorrow 9:00 AM", "Tomorrow 11:30 AM", "Tomorrow 2:00 PM",
+          "Friday 8:30 AM", "Friday 1:00 PM"]
+};
+
+var state = {};
+var log = document.getElementById("log");
+var quick = document.getElementById("quick");
+
+function add(text, who) {
+  var d = document.createElement("div");
+  d.className = "msg " + who;
+  d.textContent = text;
+  log.appendChild(d);
+  log.scrollTop = log.scrollHeight;
+}
+
+function setQuick(items) {
+  quick.innerHTML = "";
+  (items || []).forEach(function (item) {
+    var b = document.createElement("button");
+    b.type = "button";
+    b.textContent = item;
+    b.onclick = function () { send(item); };
+    quick.appendChild(b);
+  });
+}
+
+function has(t, words) {
+  return words.some(function (w) { return t.indexOf(w) !== -1; });
+}
+
+function faq(text) {
+  var t = text.toLowerCase();
+  if (has(t, ["hour", "open", "close", "when are you"]))
+    return "Our hours (demo): Mon-Wed 8:00 AM - 5:00 PM, Thu 9:00 AM - 6:00 PM, Fri 8:00 AM - 2:00 PM. Closed weekends.";
+  if (has(t, ["insurance", "ppo", "coverage", "accept"])) return B.insurance;
+  if (has(t, ["service", "cleaning", "whitening", "crown", "filling", "invisalign", "offer"]))
+    return "Services in this demo: " + B.services.join(", ") + ".";
+  if (has(t, ["where", "location", "address", "directions"]))
+    return "We're at " + B.address + ". " + B.parking;
+  if (has(t, ["new patient", "first visit", "first time"])) return B.newPatients;
+  if (has(t, ["price", "cost", "how much"]))
+    return "Pricing depends on treatment and insurance, so the front desk confirms exact costs after an exam. I can book you a visit if you'd like.";
+  if (has(t, ["pain", "hurt", "emergency", "swollen", "bleeding"]))
+    return "I'm sorry you're dealing with that. I can't give medical advice, but I can flag this for the team and help you request the earliest visit. If it's severe, call " + B.phone + " or urgent care.";
+  if (has(t, ["human", "person", "real person", "call me", "talk to"]))
+    return "Of course - I can pass this to a human. Leave your name and phone number and the team will call you back during business hours.";
+  return null;
+}
+
+var STEPS = ["name", "service", "slot", "phone"];
+var PROMPTS = {
+  name: "Happy to help you book. What's your full name?",
+  service: "What do you need? (cleaning, exam, whitening, filling, crown, Invisalign consult, emergency)",
+  slot: "Pick a time: " + B.slots.join(" | "),
+  phone: "Best phone number for a confirmation text?"
+};
+
+function handle(text) {
+  if (state.flow === "booking") {
+    var step = state.step, data = state.data;
+    if (step === "slot" && B.slots.indexOf(text) === -1) {
+      var match = B.slots.filter(function (s) {
+        return s.toLowerCase().indexOf(text.toLowerCase()) !== -1;
+      });
+      if (!match.length) {
+        setQuick(B.slots);
+        return "Please pick one of: " + B.slots.join(" | ");
+      }
+      text = match[0];
+    }
+    if (step === "phone" && text.replace(/\D/g, "").length < 7)
+      return "That phone number looks short - mind re-entering it?";
+    data[step] = text;
+    var i = STEPS.indexOf(step);
+    if (i + 1 < STEPS.length) {
+      var next = STEPS[i + 1];
+      state = { flow: "booking", step: next, data: data };
+      setQuick(next === "slot" ? B.slots : []);
+      return PROMPTS[next];
+    }
+    state = {};
+    return "You're booked (demo), " + data.name + ": " + data.service + " at " +
+      data.slot + ". A confirmation would be texted to " + data.phone + ". Anything else?";
+  }
+
+  if (state.flow === "lead") {
+    if (state.step === "name") {
+      state = { flow: "lead", step: "phone", data: { name: text } };
+      return "And the best phone number to reach you?";
+    }
+    var name = state.data.name;
+    state = {};
+    return "Thanks " + name + " - the team will call " + text +
+      " during business hours. (Demo: nothing was actually sent.)";
+  }
+
+  var t = text.toLowerCase();
+  if (has(t, ["book", "appointment", "schedule", "visit"])) {
+    state = { flow: "booking", step: "name", data: {} };
+    return PROMPTS.name;
+  }
+  if (has(t, ["callback", "call back", "after hours", "leave a message"])) {
+    state = { flow: "lead", step: "name", data: {} };
+    return "I can take a message for the team. What's your name?";
+  }
+  var answer = faq(text);
+  if (answer) return answer;
+  setQuick(["Book a visit", "Hours", "Insurance", "Services"]);
+  return "I can help with hours, services, insurance, directions, or booking a visit. What would you like to know?";
+}
+
+function send(text) {
+  text = (text || "").trim();
+  if (!text) return;
+  add(text, "me");
+  setQuick([]);
+  setTimeout(function () { add(handle(text), "bot"); }, 250);
+}
+
+document.getElementById("form").addEventListener("submit", function (e) {
+  e.preventDefault();
+  var input = document.getElementById("input");
+  send(input.value);
+  input.value = "";
+});
+
+add("Hi, this is the Brightpath Dental demo. I can answer questions or book a visit. What do you need?", "bot");
+setQuick(["Book a visit", "Hours", "Insurance", "Services"]);
+</script>
+</body>
+</html>
