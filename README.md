@@ -5,6 +5,8 @@ for "Brightpath Dental," a dental office I made up. It answers common
 questions, books appointments in the chat, and takes a name and number if
 someone messages after hours.
 
+Live demo: https://amir-ai-receptionist.netlify.app
+
 The demo page is in `demo-site/` and runs on Netlify. The chat logic also
 exists as a small FastAPI backend in `backend/`.
 
